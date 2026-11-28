@@ -16,17 +16,7 @@ Phase 3: 复现 — 写 axios 代码精确复现浏览器的请求（含完整 H
 Phase 4: 验证 — 在终端测试，失败时对比请求头差异而非盲目重试
 ```
 
-### 禁止行为
-
-1. **禁止盲猜 URL** — 不要凭空试 `/api/search`、`/v1/song` 等路径。每个 URL 必须来自观察到的实际数据
-2. **禁止搜索网络寻找 API** — 不要搜索"XX音乐 API"、"免费音乐接口"等。数据来源只能是对目标站点的直接观察
-3. **禁止批量探测** — 不要同时发多个请求试不同的参数组合
-4. **禁止重复请求** — 每个 URL 只请求一次，结果保存到本地文件后基于本地数据分析
-5. **禁止放弃说"需要浏览器环境"** — 如果 axios 失败但浏览器可以访问，差别在请求头，用 Playwright 捕获真实请求头后在 axios 中补全
-
-**卡住时唯一正确的做法：用 Playwright 观察浏览器的真实行为。不要猜测，不要搜索，去观察。**
-
-**不确定时必须询问用户**：当对 API 端点的用途、字段含义、所需认证方式不确定时，先向用户确认。
+行为准则见 SKILL.md。
 
 ---
 
@@ -99,21 +89,7 @@ $('.result-item').each((i, el) => {
 
 **Playwright 是核心观察工具**，用它来看浏览器实际做了什么。
 
-**环境准备**（应在步骤 1 已完成）：
-
-Playwright 使用用户已安装的 Chrome 浏览器，无需下载 Chromium：
-
-```bash
-npm install -D playwright
-```
-
-所有 Playwright 脚本中使用 `channel: 'chrome'` 启动浏览器：
-
-```javascript
-const browser = await chromium.launch({ channel: 'chrome', headless: true });
-```
-
-如果用户没有 Chrome，可以尝试 `channel: 'msedge'`（Edge 浏览器）。
+所有脚本用 `chromium.launch({ channel: 'chrome', headless: true })` 启动已安装的 Chrome（没有 Chrome 时用 `channel: 'msedge'`）。
 
 #### 1a. 抓取搜索/列表页的 API 请求
 
@@ -392,31 +368,13 @@ function generateSign(params) {
 
 ## 响应数据映射
 
-拿到 API 响应后，将数据映射为 MusicFree 媒体类型：
+把接口字段映射到 plugin-protocol.md 中的媒体类型时注意：
 
-### 映射检查清单
-
-对每个响应字段进行映射：
-
-```
-API 响应字段          →  MusicFree 字段
-─────────────────────────────────────
-songId / id / rid    →  id（转为字符串）
-songName / name      →  title
-singerName / artist  →  artist
-albumName            →  album
-imgUrl / cover       →  artwork
-length / duration    →  duration（注意单位：毫秒需除以 1000）
-playUrl / url        →  url
-```
-
-### 注意事项
-
-- `id` 必须转为字符串：`String(item.id)`
-- `duration` 应为秒数，如果源数据是毫秒需要 `Math.floor(item.duration / 1000)`
-- 图片 URL 可能是相对路径，需要拼接完整 URL
-- 某些字段可能嵌套在子对象中，如 `item.album.name`
-- 找不到直接对应的字段时，可以使用合理的默认值（如 `artist: "未知"` ）
+- `id` 转为字符串：`String(item.id)`
+- `duration` 单位是秒，源数据为毫秒时 `Math.floor(ms / 1000)`
+- 图片、音频地址可能是相对路径或协议相对路径（`//cdn...`），需补全为完整 URL
+- 后续方法要用、但媒体类型里没有的字段，作为扩展字段原样带上
+- 必填字段（如歌曲的 `title`、`artist`）在源数据中缺失时，填合理的默认值（如 `artist: '未知'`）
 
 ---
 
@@ -426,14 +384,6 @@ playUrl / url        →  url
 
 - 对比 Playwright 捕获的请求头，逐项检查：`Referer`、`User-Agent`、`Cookie`、`Origin`
 - 用 Playwright 捕获成功时的完整 Headers，在 axios 中完整复现
-
-### axios 请求失败但浏览器正常
-
-**这不是"需要浏览器环境"，而是 Headers 不完整。** 处理步骤：
-
-1. 用 Playwright 执行相同操作并捕获请求
-2. 对比 Playwright 的 `requestHeaders` 与 axios 默认 Headers 的差异
-3. 在 axios 中逐个补全缺失的 Header，找到最小必要集合
 
 ### 请求返回 HTML 而非 JSON
 
@@ -459,5 +409,3 @@ playUrl / url        →  url
 - 按时序排列，通常正式音频是最后加载的、体积最大的
 - 检查 URL 路径中是否包含歌曲 ID 或相关标识
 - 对比不同歌曲的音频 URL，找出 URL 模式中的变化部分（通常是歌曲 ID）
-- 确认选择器是否正确（检查 class 名、标签层级）
-- 某些站点会做反爬（如 class 名随机化），需要用其他特征定位元素

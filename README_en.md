@@ -10,7 +10,7 @@ Skills follow the [Agent Skills](https://agentskills.io/) format.
 
 ### musicfree-plugin-dev
 
-Complete guide to developing MusicFree plugins from scratch. AI-driven site analysis, data integration, code generation, and automated testing — full workflow guidance.
+Develop MusicFree plugins (Android and desktop). The AI handles site analysis, data integration, coding and testing.
 
 Use when:
 
@@ -20,15 +20,14 @@ Use when:
 
 Capabilities covered:
 
-- Plugin protocol with full method signatures (search, playback, lyrics, playlists, charts — 14 methods total)
-- Sandbox environment and built-in modules (axios / cheerio / crypto-js / dayjs, etc.)
-- Site analysis methodology (static HTML parsing / public API integration / Playwright network capture)
-- Media type definitions (IMusicItem / IAlbumItem / IArtistItem / IMusicSheetItem, etc.)
-- Automated testing and iterative fix workflow
+- Plugin protocol: attributes, 14 methods, media types (MusicItem / AlbumItem / ArtistItem / PlaylistItem, etc.)
+- Runtime: built-in modules and the differences between Android and desktop
+- Site analysis (static HTML parsing / API integration / Playwright network capture)
+- Local testing, publishing and updates
 
 ### musicfree-themepack-dev
 
-Complete guide to developing MusicFree desktop theme packs from scratch. AI provides color scheme suggestions, user confirms visually, collaborative theme design.
+Develop MusicFree desktop theme packs. The AI proposes color schemes, the user confirms the result, and they build the theme together.
 
 Use when:
 
@@ -38,11 +37,10 @@ Use when:
 
 Capabilities covered:
 
-- CSS variable system (complete override rules for 150+ semantic variables)
-- Color design paradigms (dark / light / AMOLED pure black / cyberpunk, etc.)
-- Static themes and dynamic iframe theme development
-- Asset optimization and packaging/testing workflow
-- Theme marketplace submission guide (tags, validation, PR process)
+- CSS variables (every variable with its default and override rules)
+- Dark / light / pure black themes, background images and dynamic (iframe) backgrounds
+- Packaging, install testing and troubleshooting
+- Theme market submission (validation rules, tags, PR process)
 
 ## Installation
 
@@ -80,13 +78,11 @@ skills/
 ├── musicfree-plugin-dev/
 │   ├── SKILL.md
 │   └── references/
-│       ├── media-types.md
 │       ├── plugin-protocol.md
 │       └── site-analysis-playbook.md
 └── musicfree-themepack-dev/
     ├── SKILL.md
     └── references/
-        ├── color-paradigms.md
         ├── css-variable-reference.md
         ├── iframe-guide.md
         └── packaging-checklist.md
