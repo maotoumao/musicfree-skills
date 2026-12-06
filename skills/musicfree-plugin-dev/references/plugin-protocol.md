@@ -1,6 +1,6 @@
 # 插件协议
 
-适用于 MusicFree 安卓版 1.0 与桌面版 1.0。除特别注明外，两端行为一致。
+适用于 MusicFree 安卓版 1.0 与桌面版 1.0。除特别注明外，两端行为一致。结构化 / 逐字歌词（`getLyric` 返回的 `lines`、`romanization`）从两端的 1.0.1 起支持。
 
 ## 插件属性
 
@@ -29,7 +29,7 @@
 | `search` | 搜索 | `(query, page, type)` | `{ isEnd?, data }` |
 | `getMediaSource` | 播放、下载 | `(musicItem, quality)` | `{ url, headers?, maxAge?, quality? }` 或 `null` |
 | `getMusicInfo` | 开始播放后，补全歌曲信息 | `(musicItem)` | `Partial<MusicItem>` |
-| `getLyric` | 播放时取歌词 | `(musicItem)` | `{ rawLrc, translation? }` |
+| `getLyric` | 切换歌曲时取歌词；歌词搜索结果也用它取具体歌词 | `(musicItem)` | `{ rawLrc?, translation?, romanization?, lines? }` 或 `null` |
 | `getAlbumInfo` | 进入专辑页 | `(albumItem, page)` | `{ isEnd?, musicList, albumItem? }` |
 | `getArtistWorks` | 进入歌手页 | `(artistItem, page, type)` | `{ isEnd?, data }` |
 | `getPlaylistInfo` | 进入歌单页 | `(playlistItem, page)` | `{ isEnd?, musicList, playlistItem? }` |
@@ -68,9 +68,87 @@
 
 ### getLyric
 
-- `rawLrc`：带时间戳的 LRC 文本，如 `[00:01.00]第一句`
-- `translation`：带时间戳的翻译歌词（可选）
-- 安卓版只读取这两个字段，没有 `rawLrc` 时视为无歌词。桌面版另外支持返回歌词文件地址 `lrc`（已废弃）
+两种返回方式可以同时使用：
+
+- **行级歌词**：`rawLrc`（原文）、`translation`（译文）、`romanization`（音译，如罗马音、拼音）三个字符串，内容只能是标准行级 LRC（如 `[00:01.00]第一句`）或纯文本，不要带 `<00:01.00>` 之类的行内时间标记
+- **结构化歌词**：`lines` 数组，可以携带逐字时间、演唱者、背景人声。站点能提供逐字歌词时返回它
+
+旧版本会忽略 `lines` 和 `romanization`，要在所有版本上稳定显示原文，就始终返回 `rawLrc`。`lrc`（歌词文件地址）是旧协议遗留字段，仅为兼容旧插件保留，不要再用。
+
+播放时取歌词，两端最多等 10 秒，超时按取词失败处理；安卓版自动搜索歌词时每次只等 5 秒。也有路径不设上限（如桌面版手动选歌词搜索结果），所以插件自己要给请求设超时，不要挂起不返回。
+
+#### lines 的结构
+
+```typescript
+interface RawLyricLine {
+    start: number;                  // 必填，毫秒，从曲目 0 ms 起算
+    end?: number;                   // 毫秒；不知道就不填，不要拿下一行的 start 凑
+    original: RawLyricText;         // 必填，原文
+    translation?: RawLyricText;     // 译文
+    romanization?: RawLyricText;    // 音译（不限于拉丁字母）
+    voice?: string;                 // 演唱者标识，只用来区分「相同 / 不同」
+    isBackground?: boolean;         // 背景人声（和声、叠句），与 voice 互不影响
+}
+type RawLyricText = string | { start: number; end?: number; text: string }[];
+```
+
+`RawLyricText` 给字符串表示整行文字；给片段数组表示逐字（逐词）时间，各片段的 `text` 按顺序直接拼接就是整行，应用不插入空格。
+
+规则：
+
+1. 所有时间都是毫秒、从曲目开头算起的最终值。片段的 `start` 也是绝对时刻，不是相对行首的偏移；音源带 `[offset:]` 之类的偏移时由插件先算进去
+2. 没有时间轴的纯文本歌词不要放进 `lines`，只放 `rawLrc`
+3. 片段按阅读顺序排列，`start` 不能倒退，且落在所在行的时间区间内；每个字符（含空格、标点）恰好属于一个片段
+4. 行与行可以时间重叠、`start` 可以相同（对唱、叠句）。数组顺序不代表任何含义，应用按 `start` 排序
+5. **原文整首只取一处**：只要 `lines` 里有一行有效，整首原文就全部取自 `lines`，不再读 `rawLrc`。所以要返回 `lines`，就把这首歌所有带时间的句子都放进去；没有逐字数据的句子，`original` 直接给字符串，不要指望应用从 `rawLrc` 补齐
+6. **译文 / 音译**分别判断：可以写在每一行里，也可以只放在顶层的 `translation` / `romanization` 字符串里由应用合并。只要有一行写了行内的，顶层同名字符串就不再读取，所以同一种文本不要两种方式混用。合并规则：顶层带时间戳时，按时间差从小到大分配，相差不超过 300 ms，一行、一句都最多用一次，时间差相同时数组里靠前的行先配；顶层是纯文本时按行号对应（两端对空行的处理不完全一致，需要某些行留空时改用行内字段或带时间戳的顶层文本）；背景行不参与合并
+7. 只返回可 JSON 序列化的纯数据，同一首歌每次返回的内容应一致（结果会被缓存）；拿不到逐字数据时照常返回行级歌词，不要抛错
+8. `lines` 有效时可以不返回 `rawLrc`，但仍建议返回，否则不认识 `lines` 的旧版本会显示无歌词
+
+应用不修复不合规的数据，只逐级降级（逐字片段 → 整行文字 → 去掉这段文本 → 去掉这一行 → 放弃整个 `lines`、改按行级歌词 `rawLrc` + `translation` + `romanization` 处理）：
+
+- 片段时间不合规（早于行的 `start`、晚于行的 `end`、比前一个片段早）：这段文本降级为整行文字，失去逐字效果
+- 某段文本超过 300 个片段、不是字符串也不是数组、或有片段的 `text` 不是字符串：去掉这段文本；去掉的是 `original` 时整行去掉
+- 行的 `start` 不是非负数，或 `original` 没有可显示的文字：去掉这一行
+- `lines` 不是数组、超过 3000 行、或一行有效的都没有：放弃 `lines`
+- `end` 不合法当作没填；小数时间四舍五入到整数毫秒
+
+完整规则以 [官方插件协议](https://musicfree.catcat.work/plugin/protocol.html#structured-lyric) 为准。
+
+#### env.capabilities
+
+支持结构化歌词的应用里，`env.capabilities.structuredLyric` 为 `true`。它是只读的，由应用版本决定，与用户设置无关；旧版本没有这个字段，缺失即不支持。判断要写成 `env.capabilities?.structuredLyric === true`。这个判断是可选的，只用来在不支持的版本上省掉获取逐字数据的请求：
+
+```javascript
+module.exports = {
+    // ...
+    async getLyric(musicItem) {
+        // 行级歌词：所有版本都能显示，始终返回
+        const result = {
+            rawLrc: '[00:01.00]你好 世界\n[00:05.00]再见',
+            translation: '[00:01.00]Hello world\n[00:05.00]Goodbye',
+        };
+        if (env.capabilities?.structuredLyric === true) {
+            // 实际插件里这里请求逐字数据并组装；请求失败就跳过，只返回行级歌词，不要让 getLyric 整体失败
+            result.lines = [
+                {
+                    start: 1000,
+                    end: 4000,
+                    original: [
+                        { start: 1000, end: 1500, text: '你' },
+                        { start: 1500, end: 2200, text: '好 ' }, // 空格也要归到某个片段里
+                        { start: 2200, end: 3000, text: '世' },
+                        { start: 3000, end: 4000, text: '界' },
+                    ],
+                },
+                { start: 5000, original: '再见' }, // 没有逐字数据的句子直接给字符串
+            ];
+            // 行内没写 translation：应用会把顶层的 translation 按时间合并到每一行
+        }
+        return result;
+    },
+};
+```
 
 ### getAlbumInfo / getPlaylistInfo / getTopListDetail
 

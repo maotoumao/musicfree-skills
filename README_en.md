@@ -20,7 +20,7 @@ Use when:
 
 Capabilities covered:
 
-- Plugin protocol: attributes, 14 methods, media types (MusicItem / AlbumItem / ArtistItem / PlaylistItem, etc.)
+- Plugin protocol: attributes, 14 methods, media types (MusicItem / AlbumItem / ArtistItem / PlaylistItem, etc.), structured / word-by-word lyrics
 - Runtime: built-in modules and the differences between Android and desktop
 - Site analysis (static HTML parsing / API integration / Playwright network capture)
 - Local testing, publishing and updates
