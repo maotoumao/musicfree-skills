@@ -20,7 +20,7 @@ Skills 遵循 [Agent Skills](https://agentskills.io/) 格式。
 
 涵盖能力：
 
-- 插件协议：插件属性、14 个方法、媒体类型（MusicItem / AlbumItem / ArtistItem / PlaylistItem 等）
+- 插件协议：插件属性、14 个方法、媒体类型（MusicItem / AlbumItem / ArtistItem / PlaylistItem 等）、结构化 / 逐字歌词
 - 运行环境：内置模块，以及安卓版与桌面版的差异
 - 站点分析方法（静态 HTML 解析 / API 对接 / Playwright 网络捕获）
 - 本地测试与发布更新
