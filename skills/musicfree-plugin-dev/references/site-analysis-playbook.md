@@ -238,6 +238,7 @@ observePlayback().catch(console.error);
 - 可能有多个音频请求（广告、试听片段、正式音频）→ 通过 URL 路径和请求时序区分
 - 音频 URL 也可能在某个 JSON API 的响应中返回 → 检查所有 JSON 响应体中是否包含 `.mp3`、`.m4a`、`audio` 等关键词
 - 音频 URL 也可能直接嵌在 HTML 中 → 检查 `page-rendered.html`
+- 顺带留意取源接口 / 歌曲详情里的响度、峰值数据（如 `loudness`、`lufs`、`gain`、`replayGain`、`peak`）。有就按 plugin-protocol.md「响度与峰值」的换算表转成 `loudness` / `peak`，参考电平或算法不明时不填；没有就跳过，不要估算
 
 #### 2c. 分析页面内嵌数据
 
