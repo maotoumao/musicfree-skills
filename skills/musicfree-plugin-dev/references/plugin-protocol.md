@@ -16,7 +16,7 @@
 | `hints` | 否 | 导入时的提示文案：`{ importMusicItem?: string[], importPlaylist?: string[] }` |
 | `appVersion` | 否 | 要求的应用版本范围（如 `">=1.0.0"`）。安卓版不满足时拒绝安装，桌面版忽略。一般不填 |
 
-已废弃：`cacheControl`（改用 `getMediaSource` 返回值的 `maxAge`；安卓版仍按 `cache` = 永久缓存、`no-store` = 不缓存兼容旧插件）、`primaryKey`（不再使用）。
+已废弃：`cacheControl`（改用 `getMediaSource` 返回值的 `maxAge`；返回值没有 `maxAge` 时，按 `cache` = 永久缓存、`no-store` = 不缓存兼容旧插件）、`primaryKey`（不再使用）。
 
 运行时用 `env.getUserVariables()` 读取用户变量，返回 `{ [key]: string }`。
 
@@ -27,7 +27,7 @@
 | 方法 | 调用时机 | 参数 | 返回值 |
 | --- | --- | --- | --- |
 | `search` | 搜索 | `(query, page, type)` | `{ isEnd?, data }` |
-| `getMediaSource` | 播放、下载 | `(musicItem, quality)` | `{ url, headers?, maxAge?, quality? }` 或 `null` |
+| `getMediaSource` | 播放、下载 | `(musicItem, quality)` | `{ url, headers?, userAgent?, maxAge?, quality?, size?, loudness?, peak? }` 或 `null` |
 | `getMusicInfo` | 开始播放后，补全歌曲信息 | `(musicItem)` | `Partial<MusicItem>` |
 | `getLyric` | 切换歌曲时取歌词；歌词搜索结果也用它取具体歌词 | `(musicItem)` | `{ rawLrc?, translation?, romanization?, lines? }` 或 `null` |
 | `getAlbumInfo` | 进入专辑页 | `(albumItem, page)` | `{ isEnd?, musicList, albumItem? }` |
@@ -56,11 +56,42 @@
 - `quality`：`'low'` / `'standard'` / `'high'` / `'super'`。插件不区分音质时，所有音质都返回同一个链接
 - 返回值：
     - `url`：音频地址（必填）
-    - `headers`：请求音频时携带的请求头。自定义 UA 写在 `headers['user-agent']`（桌面版不读取单独的 `userAgent` 字段）
-    - `maxAge`：链接可复用的秒数（仅安卓版）。`0` 不缓存，负数为永久有效，不填默认 600 秒。链接会过期时据实填写
+    - `headers`：请求音频时携带的请求头。自定义 UA 写在 `headers` 的 `User-Agent` 里
+    - `userAgent`：请求音频用的 UA。`headers` 里已有 `User-Agent`（不区分大小写）时以 `headers` 为准，否则用它（两端规则相同）
+    - `maxAge`：播放解析时链接的复用上限（秒）。`0` 不缓存，负数或 `Infinity` 为永久，不填默认 600 秒。客户端可在此时间内复用，也可能提前重新获取，音质回退等结果不保证复用，不要依赖两端复用细节。链接会过期时据实填写
     - `quality`：实际返回的音质（可选）
+    - `size`：文件大小，单位字节（可选）
+    - `loudness`、`peak`（可选）：见下方「响度与峰值」
 - 某个音质不存在返回 `null`；请求出错 `throw`。两种情况应用都会按用户设置的方向改试其他音质
-- 未实现此方法时，应用使用 `musicItem.qualities[quality].url` 或 `musicItem.url` 播放
+- 取源顺序见下：先按音质依次调插件，都拿不到（含未实现此方法）再用歌曲自带的 `source[q]`、`qualities[q].url`、`url`
+- 歌曲可内嵌 `source: { [quality]: { url?, headers?, userAgent?, maxAge?, quality?, size?, loudness?, peak? } }`，字段同返回值；`url` 可省略，但只有带非空 `url` 的音源才能用
+- 播放取源顺序：先按音质依次调 `getMediaSource`；都拿不到时，逐档试 `source[q]`、`qualities[q].url`，最后是顶层 `url`
+- 下载：安卓版只调 `getMediaSource`；桌面版拿不到时回退到自带直链（`source[q]`、`qualities[q].url`、顶层 `url`），只接受 http(s) 直链，不接受 HLS / DASH
+
+#### 响度与峰值
+
+`loudness`、`peak` 可选、相互独立，只描述音频本身。客户端目前只校验并随音源解析结果传递，暂未用于播放处理，不要承诺响度均衡效果。
+
+- `loudness`：整首积分响度，LUFS，按 BS.1770 测量，按原始声道布局；范围 -70 ~ 0
+- `peak`：所有声道、整首最大峰值，dBFS，最好是 true peak，sample peak 也可以；范围 -60 ~ +6。`0` 表示满幅，不是未知
+- 两者测量对象都是解码后、任何播放增益 / 音效 / 下混之前的整首音频；只接受范围内的有限数，越界按未知处理，不需要自行钳制
+- 拿不到绝对值就不填，不要用 `0` 等值占位；不要从别的量臆造
+- 不同音质的峰值可能不同，分别测；响度同一母带可共用
+
+| 手里的数据 | 怎么填 |
+| --- | --- |
+| 绝对积分响度（LUFS / LKFS，BS.1770） | 直接填 `loudness` |
+| ReplayGain 2.0 track gain（参考 -18 LUFS） | `loudness = -18 - gain` |
+| Opus `R128_TRACK_GAIN`（Q7.8，参考 -23 LUFS，相对头部 output gain） | 已应用头部 output gain 时 `loudness = -23 - R128_TRACK_GAIN / 256` |
+| 相对增益，参考电平 R 已知，且确认按 BS.1770 测、增益定义为 `R - L`、未被截断或加工 | `loudness = R - gain` |
+| ReplayGain 1.0、参考电平未知、或增益被截断过（如偏响曲目一律给 0） | 不填 |
+| 线性峰值 p（p > 0，可大于 1） | `peak = 20 * log10(p)` |
+| 线性峰值为 0、静音、未知，或换算后越界 | 不填 |
+| 峰值已是 dBFS / dBTP | 直接填 `peak` |
+
+```js
+return { url, quality: 'super', loudness: -9.4, peak: -0.3 };
+```
 
 ### getMusicInfo
 
@@ -198,7 +229,8 @@ module.exports = {
 | `album` | string | 专辑名 |
 | `artwork` | string | 封面图 URL |
 | `duration` | number | 时长，单位**秒** |
-| `url` | string | 默认音源，未实现 `getMediaSource` 时使用 |
+| `url` | string | 默认音源，`getMediaSource` 拿不到时作为最后兜底，见取源顺序 |
+| `source` | object | 各音质的内嵌音源：`{ [quality]: { url?, headers?, maxAge?, loudness?, peak?, ... } }`，取源顺序见 getMediaSource |
 | `qualities` | object | 各音质信息：`{ low?: { url?, size? }, standard?: ..., high?: ..., super?: ... }`，有 `url` 时可直接播放 |
 | `alias` | string | 别名 |
 

@@ -90,7 +90,7 @@ module.exports = {
 | --- | --- | --- |
 | 执行方式 | 与应用共用 JS 引擎，插件代码在**严格模式**下执行 | Node.js `vm` 独立上下文（非严格模式） |
 | axios 默认超时 | **2 秒**（耗时的请求需显式设置 `timeout`） | 15 秒 |
-| `getMediaSource` 超时 | 单次 10 秒，整次取源（含音质回退）共 20 秒 | 无 |
+| `getMediaSource` 超时 | 播放：单次 10 秒，整次 20 秒；下载：整次 30 秒 | 播放和下载：单次 10 秒，整次插件解析 20 秒 |
 | `getLyric` 超时 | 播放取词 10 秒，自动搜索歌词 5 秒 | 播放取词 10 秒 |
 | `Buffer`、`TextDecoder`、`btoa` / `atob` | 不保证可用，编码转换用 `crypto-js` | 可用 |
 | `env.os` | `'android'` / `'ios'` | `'win32'` / `'darwin'` / `'linux'` |
