@@ -80,26 +80,53 @@ module.exports = {
 
 ## 运行环境
 
+1.0.2 之后的版本，插件运行在与应用隔离的环境里，两端都以**严格模式**执行标准 CommonJS 模块。完整说明见[官网的运行环境页](https://musicfree.catcat.work/plugin/runtime)。
+
 插件只能 `require` 以下内置模块，其他模块需要用打包工具打进插件文件：
 
-`axios`、`cheerio`、`crypto-js`、`dayjs`、`big-integer`、`qs`、`he`、`webdav`
+`axios`、`cheerio`、`crypto-js`、`dayjs`、`big-integer`、`qs`、`he`、`webdav`，以及 `musicfree/storage`（见下方“保存数据”）
 
-全局可用：`env`、`console`、`fetch`、`URL`、`setTimeout` / `setInterval`、`Promise` 及 JavaScript 内置对象。
+`env`、`require`、`module`、`exports` 直接用，不要从 `globalThis` 上取。全局可用：`console`、`fetch`、异步 `XMLHttpRequest`、`URL`、`URLSearchParams`、`Buffer`、`TextEncoder` / `TextDecoder`、`atob` / `btoa`、`setTimeout` / `setInterval`、`Promise` 及 JavaScript 内置对象。没有 DOM、`global`、`WebSocket`、`alert`，也不能访问 Node.js、Electron 或应用内部对象。
 
-| 项目 | 安卓版 | 桌面版 |
-| --- | --- | --- |
-| 执行方式 | 与应用共用 JS 引擎，插件代码在**严格模式**下执行 | Node.js `vm` 独立上下文（非严格模式） |
-| axios 默认超时 | **2 秒**（耗时的请求需显式设置 `timeout`） | 15 秒 |
-| `getMediaSource` 超时 | 播放：单次 10 秒，整次 20 秒；下载：整次 30 秒 | 播放和下载：单次 10 秒，整次插件解析 20 秒 |
-| `getLyric` 超时 | 播放取词 10 秒，自动搜索歌词 5 秒 | 播放取词 10 秒 |
-| `Buffer`、`TextDecoder`、`btoa` / `atob` | 不保证可用，编码转换用 `crypto-js` | 可用 |
-| `env.os` | `'android'` / `'ios'` | `'win32'` / `'darwin'` / `'linux'` |
-| `env.lang` | 固定 `'zh-CN'` | 当前界面语言 |
-| 默认请求头 | axios 会带 `User-Agent: okhttp/x.x.x`，部分站点会因此拒绝，需手动设置 `headers` | Node.js 默认请求头 |
+`env.getUserVariables()` 返回用户在插件设置里填写的变量（见 `userVariables`），`env.appVersion` 为应用版本号，`env.lang` 为界面语言，`env.os` 在手机上是 `'android'` / `'ios'`，在桌面上是 `'win32'` / `'darwin'` / `'linux'`。`env.capabilities` 声明应用支持的能力（目前只有表示支持逐字歌词的 `structuredLyric`），旧版本没有这个字段，判断写成 `env.capabilities?.structuredLyric === true`，详见协议文档的 `getLyric`。
 
-`env.getUserVariables()` 返回用户在插件设置里填写的变量（见 `userVariables`），`env.appVersion` 为应用版本号。`env.capabilities` 声明应用支持的能力（目前只有表示支持逐字歌词的 `structuredLyric`），旧版本没有这个字段，判断写成 `env.capabilities?.structuredLyric === true`，详见协议文档的 `getLyric`。
+### 网络请求
 
-插件代码不要修改内置模块的全局配置（如 `axios.defaults`），也不要使用未声明的变量（安卓版严格模式下会直接报错）。
+- **超时**：`axios` 默认超时只有 **2 秒**，耗时的请求要显式设置 `timeout`
+- **请求头**：默认 `User-Agent` 是 `MusicFree/<版本号>`，站点会校验时手动设置 `headers`
+- **Cookie**：每个插件单独保存，默认自动保存响应里的 Cookie，并在之后的请求里带上。手动设置 `Cookie` 请求头后，默认只发送手写的内容，本次也不保存；想同时带上已保存的，`axios` 设置 `withCredentials: true`，`fetch` 设置 `credentials: 'include'`
+- **重定向**：`axios` 默认跟随，最终地址读 `res.request.responseURL`。想自己处理 3xx，设 `maxRedirects: 0`，并用 `validateStatus` 接受 3xx
+- **二进制**：`responseType: 'arraybuffer'` 返回 `ArrayBuffer`，需要时用 `Buffer.from(res.data)` 转换
+
+### 时间和大小限制
+
+| 操作 | 限制 |
+| --- | --- |
+| 加载插件 | 10 秒 |
+| 连续计算 | 手机端 10 秒 CPU 时间或连续执行约 30 秒，桌面端连续约 5 秒无响应，超过会被中断 |
+| `getMediaSource` | 播放时单次 10 秒，整次 20 秒；下载时手机端整次 30 秒，桌面端与播放相同 |
+| `getLyric` | 播放取词 10 秒，手机端自动搜索歌词时每步 5 秒，整轮 15 秒 |
+| 网络请求 | 单次最长 120 秒，响应最大 32 MB；同时最多 64 个，同一主机最多 5 个 |
+| 方法返回值 | 约 16 MB，最深 64 层；其中 `ArrayBuffer` 等二进制数据合计最多 1 MB |
+
+### 保存数据
+
+插件更新、卡死或手机内存不足时，应用可能重建插件，**模块级变量会丢失**。需要保留的数据写进 `musicfree/storage`（重启后还在）或它的 `storage.session`（退出应用后清空）。两者都同步读写字符串，方法是 `getItem` / `setItem` / `removeItem`，对象用 `JSON.stringify` 保存。上限分别是 10 MB 和 1 MB，超限的写入不生效，也不会抛错。更新插件会清空 `storage.session`，卸载会清空全部。
+
+### 不要这样写
+
+- 不要在加载时发请求或启动定时器，放到 `search`、`getMediaSource` 等方法里
+- 不要往 `globalThis`、`window` 上写数据，也不要修改内置对象原型或内置模块的全局配置（如 `axios.defaults`）
+- 不要使用未声明的变量，不要给 `const` 重新赋值，不要用 `async function*`（手机端会加载失败）
+- 不要修改入参，改动不会传回应用；返回普通对象或数组，不要有循环引用
+
+### 兼容 1.0.2 及更早版本
+
+用户没有说明时按两种版本都能运行来写：
+
+- 始终显式设置 `timeout` 和 `User-Agent`，旧版两端的默认值不同
+- 旧版安卓不保证有 `Buffer`、`TextDecoder`、`atob` / `btoa`，编码转换优先用 `crypto-js`
+- 旧版安卓没有 `musicfree/storage`，旧版桌面没有 `storage.session`，引入时用 `try / catch`，用之前先判断是否存在
 
 ## 本地测试
 
